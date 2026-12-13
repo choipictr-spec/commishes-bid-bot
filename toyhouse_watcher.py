@@ -1,7 +1,6 @@
 import json
 import os
 import shutil
-import time
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -12,7 +11,6 @@ SEED_STATE_FILE = Path("toyhouse_comments.json")
 TOKEN = os.environ["TELEGRAM_TOKEN"].strip()
 CHAT_ID = os.environ["CHAT_ID"].strip()
 TOYHOUSE_COOKIE = os.environ.get("TOYHOUSE_COOKIE", "").strip()
-CHECK_INTERVAL = max(30, int(os.environ.get("CHECK_INTERVAL", "60")))
 
 
 class Node:
@@ -182,15 +180,7 @@ def check_once():
 
 
 def main():
-    print(f"Toyhouse watcher started. Checking every {CHECK_INTERVAL} seconds.", flush=True)
-    while True:
-        started = time.monotonic()
-        try:
-            check_once()
-        except Exception as error:
-            print(f"Toyhouse check failed: {type(error).__name__}: {error}", flush=True)
-        elapsed = time.monotonic() - started
-        time.sleep(max(1, CHECK_INTERVAL - elapsed))
+    check_once()
 
 
 if __name__ == "__main__":
