@@ -27,7 +27,7 @@ jobs:
 
       - name: Run Toyhouse comment watcher
         env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TOYHOUSE_BOT }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           TOYHOUSE_COOKIE: ${{ secrets.TOYHOUSE_COOKIE }}
         run: python toyhouse_watcher.py
