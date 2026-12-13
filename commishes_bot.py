@@ -23,7 +23,7 @@ def telegram(method, params=None):
         token_shape = (
             f"length={len(TELEGRAM_TOKEN)}, "
             f"has_colon={':' in TELEGRAM_TOKEN}, "
-            f"starts_with_digits={bool(re.match(r'^\\d+:', TELEGRAM_TOKEN))}"
+            f"prefix_before_colon_is_numeric={TELEGRAM_TOKEN.partition(':')[0].isdigit()}"
         )
         raise RuntimeError(
             f"Telegram HTTP {error.code}: {description}. "
