@@ -1,7 +1,7 @@
-import json, os, re, time, urllib.parse, urllib.request
+import json, os, re, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
-TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
+TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"].strip()
 CHAT_ID = str(os.environ["CHAT_ID"])
 DATA_FILE = Path("auctions.json")
 
@@ -10,10 +10,27 @@ def telegram(method, params=None):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/{method}"
     data = urllib.parse.urlencode(params or {}).encode() if params is not None else None
     req = urllib.request.Request(url, data=data)
-    with urllib.request.urlopen(req, timeout=30) as response:
-        result = json.loads(response.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        # Telegram's error description is safe to show; never print the URL/token.
+        try:
+            details = json.loads(error.read().decode("utf-8"))
+            description = details.get("description", "No description")
+        except Exception:
+            description = str(error.reason)
+        token_shape = (
+            f"length={len(TELEGRAM_TOKEN)}, "
+            f"has_colon={':' in TELEGRAM_TOKEN}, "
+            f"starts_with_digits={bool(re.match(r'^\\d+:', TELEGRAM_TOKEN))}"
+        )
+        raise RuntimeError(
+            f"Telegram HTTP {error.code}: {description}. "
+            f"Token format check (value hidden): {token_shape}"
+        ) from None
     if not result.get("ok"):
-        raise RuntimeError(f"Telegram API error: {result}")
+        raise RuntimeError(f"Telegram API error: {result.get('description', 'Unknown error')}")
     return result["result"]
 
 
