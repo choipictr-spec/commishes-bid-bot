@@ -10,6 +10,7 @@ PAGE_URL = "https://toyhou.se/43229784.pixel-chibi-raffle/comments"
 STATE_FILE = Path("toyhouse_comments.json")
 TOKEN = os.environ["TELEGRAM_TOKEN"].strip()
 CHAT_ID = os.environ["CHAT_ID"].strip()
+TOYHOUSE_COOKIE = os.environ.get("TOYHOUSE_COOKIE", "").strip()
 
 
 class Node:
@@ -77,10 +78,14 @@ def telegram(message):
 
 
 def fetch_comments():
-    request = urllib.request.Request(
-        PAGE_URL,
-        headers={"User-Agent": "Mozilla/5.0 (compatible; ToyhouseCommentWatcher/1.0)"}
-    )
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Referer": "https://toyhou.se/"
+    }
+    if TOYHOUSE_COOKIE:
+        headers["Cookie"] = TOYHOUSE_COOKIE
+    request = urllib.request.Request(PAGE_URL, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         page = response.read().decode("utf-8", errors="replace")
 
