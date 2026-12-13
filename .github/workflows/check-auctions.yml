@@ -1,0 +1,42 @@
+name: Check Commishes auctions
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: commishes-auction-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run auction checker
+        env:
+          TELEGRAM_TOKEN: \${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_ID: \${{ secrets.CHAT_ID }}
+        run: python commishes_bot.py
+
+      - name: Save bot state
+        run: |
+          if [[ -n "$(git status --porcelain auctions.json)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add auctions.json
+            git commit -m "Update auction watcher state"
+            git push
+          fi
