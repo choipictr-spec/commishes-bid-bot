@@ -1,715 +1,196 @@
-import urllib.request
-import urllib.parse
-import json
-import time
-import os
-import re
-import threading
-
-
-# ==========================================
-# НАСТРОЙКИ
-# ==========================================
+import json, os, re, time, urllib.parse, urllib.request
+from pathlib import Path
 
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
-CHAT_ID = os.environ["CHAT_ID"]
-
-# Проверять аукционы раз в 60 секунд
-CHECK_INTERVAL = 60
-
-# Railway Volume будет подключён сюда
-DATA_FILE = "/data/auctions.json"
+CHAT_ID = str(os.environ["CHAT_ID"])
+DATA_FILE = Path("auctions.json")
 
 
-# ==========================================
-# ХРАНЕНИЕ АУКЦИОНОВ
-# ==========================================
-
-def load_auctions():
-
-    os.makedirs(
-        "/data",
-        exist_ok=True
-    )
-
-    if not os.path.exists(DATA_FILE):
-        return {}
-
-    try:
-
-        with open(
-            DATA_FILE,
-            "r",
-            encoding="utf-8"
-        ) as file:
-
-            return json.load(file)
-
-    except Exception as error:
-
-        print(
-            f"⚠️ Не удалось загрузить аукционы: {error}"
-        )
-
-        return {}
+def telegram(method, params=None):
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/{method}"
+    data = urllib.parse.urlencode(params or {}).encode() if params is not None else None
+    req = urllib.request.Request(url, data=data)
+    with urllib.request.urlopen(req, timeout=30) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram API error: {result}")
+    return result["result"]
 
 
-def save_auctions():
-
-    try:
-
-        os.makedirs(
-            "/data",
-            exist_ok=True
-        )
-
-        temp_file = DATA_FILE + ".tmp"
-
-        with open(
-            temp_file,
-            "w",
-            encoding="utf-8"
-        ) as file:
-
-            json.dump(
-                auctions,
-                file,
-                ensure_ascii=False,
-                indent=4
-            )
-
-        os.replace(
-            temp_file,
-            DATA_FILE
-        )
-
-    except Exception as error:
-
-        print(
-            f"⚠️ Не удалось сохранить аукционы: {error}"
-        )
+def send_message(message):
+    telegram("sendMessage", {"chat_id": CHAT_ID, "text": message})
 
 
-# ==========================================
-# COMMISHES
-# ==========================================
+def load_state():
+    if not DATA_FILE.exists():
+        return {"auctions": {}, "telegram_offset": None}
+    state = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    state.setdefault("auctions", {})
+    state.setdefault("telegram_offset", None)
+    return state
 
-def get_auction(url):
 
-    json_url = url.rstrip("/")
+def save_state():
+    temp = DATA_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(DATA_FILE)
 
-    if not json_url.endswith(".json"):
-        json_url += ".json"
 
-    request = urllib.request.Request(
-        json_url,
-        headers={
-            "User-Agent":
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/151.0.0.0 Safari/537.36"
-        }
-    )
-
-    response = urllib.request.urlopen(
-        request,
-        timeout=15
-    )
-
-    return json.loads(
-        response.read().decode("utf-8")
-    )
+def get_auction_id(url):
+    match = re.search(r"/auction/show/([^/?#]+)", url)
+    return match.group(1) if match else None
 
 
 def get_auction_info(url):
-
-    data = get_auction(url)
-
+    json_url = url.rstrip("/")
+    if not json_url.endswith(".json"):
+        json_url += ".json"
+    request = urllib.request.Request(json_url, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; CommishesBidWatcher/1.0)"
+    })
+    with urllib.request.urlopen(request, timeout=20) as response:
+        data = json.loads(response.read().decode("utf-8"))
     payload = data["payload"]
-
-    slot = next(
-        iter(payload["slots"].values())
-    )
-
-    bids = slot.get(
-        "bids",
-        []
-    )
-
+    slot = next(iter(payload["slots"].values()))
+    bids = slot.get("bids") or []
     return {
-        "id": str(payload["id"]),
-        "title": payload["title"],
-        "bid": slot["highestbid"],
+        "title": payload.get("title", "Untitled auction"),
+        "bid": slot.get("highestbid"),
         "bids": bids,
-        "ends": payload["ends"],
-        "endsunix": payload["endsunix"]
+        "endsunix": payload.get("endsunix"),
     }
 
-
-# ==========================================
-# ID АУКЦИОНА
-# ==========================================
-
-def get_auction_id(url):
-
-    match = re.search(
-        r"/auction/show/([^/]+)",
-        url
-    )
-
-    if match:
-        return match.group(1)
-
-    return None
-
-
-# ==========================================
-# TELEGRAM
-# ==========================================
-
-def telegram_request(
-    method,
-    params=None
-):
-
-    url = (
-        f"https://api.telegram.org/"
-        f"bot{TELEGRAM_TOKEN}/{method}"
-    )
-
-    if params:
-
-        data = urllib.parse.urlencode(
-            params
-        ).encode("utf-8")
-
-        request = urllib.request.Request(
-            url,
-            data=data
-        )
-
-    else:
-
-        request = urllib.request.Request(
-            url
-        )
-
-    response = urllib.request.urlopen(
-        request,
-        timeout=30
-    )
-
-    return json.loads(
-        response.read().decode("utf-8")
-    )
-
-
-def send_telegram(message):
-
-    try:
-
-        telegram_request(
-            "sendMessage",
-            {
-                "chat_id": CHAT_ID,
-                "text": message
-            }
-        )
-
-    except Exception as error:
-
-        print(
-            f"⚠️ Ошибка Telegram: {error}"
-        )
-
-
-# ==========================================
-# ДОБАВЛЕНИЕ АУКЦИОНА
-# ==========================================
 
 def add_auction(url):
-
     auction_id = get_auction_id(url)
-
     if not auction_id:
-
-        raise ValueError(
-            "Не удалось определить ID аукциона."
-        )
-
+        raise ValueError("Не удалось определить ID аукциона из ссылки.")
     info = get_auction_info(url)
-
-    if auction_id in auctions:
-
-        return (
-            False,
-            auction_id,
-            info
-        )
-
-    auctions[auction_id] = {
-
-        "url": (
-            f"https://ych.commishes.com/"
-            f"auction/show/{auction_id}/"
-        ),
-
+    if auction_id in state["auctions"]:
+        return False, auction_id, info
+    state["auctions"][auction_id] = {
+        "url": f"https://ych.commishes.com/auction/show/{auction_id}/",
         "title": info["title"],
-
         "last_bid": info["bid"],
-
-        "last_bids_count": len(
-            info["bids"]
-        ),
-
-        "endsunix": info["endsunix"]
+        "last_bids_count": len(info["bids"]),
+        "endsunix": info["endsunix"],
     }
+    save_state()
+    return True, auction_id, info
 
-    save_auctions()
-
-    return (
-        True,
-        auction_id,
-        info
-    )
-
-
-# ==========================================
-# УДАЛЕНИЕ
-# ==========================================
-
-def remove_auction(
-    auction_id
-):
-
-    if auction_id in auctions:
-
-        del auctions[auction_id]
-
-        save_auctions()
-
-        return True
-
-    return False
-
-
-# ==========================================
-# TELEGRAM КОМАНДЫ
-# ==========================================
-
-def process_message(message):
-
-    chat_id = str(
-        message["chat"]["id"]
-    )
-
-    if chat_id != CHAT_ID:
-        return
-
-    text = message.get(
-        "text",
-        ""
-    ).strip()
-
-
-    # ======================================
-    # /start
-    # ======================================
-
-    if text == "/start":
-
-        send_telegram(
-            "🌸 Commishes Bid Watcher\n\n"
-            "Я слежу за ставками на YCH.Commishes.\n\n"
-            "Команды:\n"
-            "/add <ссылка> — добавить аукцион\n"
-            "/remove <ID> — удалить\n"
-            "/list — список аукционов\n"
-            "/check — проверить сейчас"
-        )
-
-        return
-
-
-    # ======================================
-    # /list
-    # ======================================
-
-    if text == "/list":
-
-        if not auctions:
-
-            send_telegram(
-                "📭 Сейчас я ни за одним "
-                "аукционом не слежу."
-            )
-
-            return
-
-        result = (
-            "🌸 Отслеживаемые аукционы:\n\n"
-        )
-
-        for auction_id, auction in auctions.items():
-
-            result += (
-                f"🌸 {auction['title']}\n"
-                f"💰 ${auction['last_bid']}\n"
-                f"🆔 {auction_id}\n"
-                f"🔗 {auction['url']}\n\n"
-            )
-
-        send_telegram(result)
-
-        return
-
-
-    # ======================================
-    # /add
-    # ======================================
-
-    if text.startswith("/add"):
-
-        parts = text.split(
-            maxsplit=1
-        )
-
-        if len(parts) < 2:
-
-            send_telegram(
-                "Использование:\n\n"
-                "/add ссылка-на-аукцион"
-            )
-
-            return
-
-        url = parts[1].strip()
-
-        try:
-
-            added, auction_id, info = (
-                add_auction(url)
-            )
-
-            if added:
-
-                send_telegram(
-                    "✅ Начал следить!\n\n"
-                    f"🌸 {info['title']}\n"
-                    f"💰 Текущая ставка: ${info['bid']}\n"
-                    f"👥 Ставок: {len(info['bids'])}\n"
-                    f"🆔 {auction_id}\n\n"
-                    f"{auctions[auction_id]['url']}"
-                )
-
-            else:
-
-                send_telegram(
-                    "ℹ️ Я уже слежу за этим аукционом.\n\n"
-                    f"🌸 {info['title']}\n"
-                    f"💰 ${info['bid']}\n"
-                    f"🆔 {auction_id}"
-                )
-
-        except Exception as error:
-
-            send_telegram(
-                "❌ Не удалось добавить аукцион.\n\n"
-                f"Ошибка: {error}"
-            )
-
-        return
-
-
-    # ======================================
-    # /remove
-    # ======================================
-
-    if text.startswith("/remove"):
-
-        parts = text.split(
-            maxsplit=1
-        )
-
-        if len(parts) < 2:
-
-            send_telegram(
-                "Использование:\n\n"
-                "/remove 5PSFM"
-            )
-
-            return
-
-        auction_id = parts[1].strip()
-
-        if remove_auction(auction_id):
-
-            send_telegram(
-                "🗑 Аукцион удалён из отслеживания."
-            )
-
-        else:
-
-            send_telegram(
-                f"❌ Аукцион {auction_id} не найден."
-            )
-
-        return
-
-
-    # ======================================
-    # /check
-    # ======================================
-
-    if text == "/check":
-
-        send_telegram(
-            "🔎 Проверяю аукционы..."
-        )
-
-        check_auctions()
-
-        send_telegram(
-            "✅ Проверка завершена."
-        )
-
-        return
-
-
-# ==========================================
-# TELEGRAM LISTENER
-# ==========================================
-
-def telegram_listener():
-
-    offset = None
-
-    print(
-        "📱 Telegram listener запущен."
-    )
-
-    while True:
-
-        try:
-
-            params = {
-                "timeout": 10
-            }
-
-            if offset is not None:
-
-                params["offset"] = offset
-
-            result = telegram_request(
-                "getUpdates",
-                params
-            )
-
-            for update in result.get(
-                "result",
-                []
-            ):
-
-                offset = (
-                    update["update_id"] + 1
-                )
-
-                message = update.get(
-                    "message"
-                )
-
-                if message:
-
-                    process_message(
-                        message
-                    )
-
-        except Exception as error:
-
-            print(
-                f"⚠️ Telegram listener: {error}"
-            )
-
-            time.sleep(5)
-
-
-# ==========================================
-# ПРОВЕРКА АУКЦИОНОВ
-# ==========================================
 
 def check_auctions():
-
-    if not auctions:
-        return
-
-    for auction_id in list(
-        auctions.keys()
-    ):
-
-        auction = auctions[
-            auction_id
-        ]
-
+    for auction_id in list(state["auctions"]):
+        auction = state["auctions"][auction_id]
         try:
-
-            info = get_auction_info(
-                auction["url"]
-            )
-
+            info = get_auction_info(auction["url"])
             current_bids = info["bids"]
-
-            old_count = auction[
-                "last_bids_count"
-            ]
-
-
-            # ==================================
-            # НОВЫЕ СТАВКИ
-            # ==================================
-            #
-            # YCH Commishes отдаёт bids
-            # от самой новой ставки к старой.
-            #
-            # Например:
-            #
-            # Было:
-            # [30]
-            #
-            # Стало:
-            # [40, 30]
-            #
-            # Поэтому нельзя использовать:
-            # current_bids[old_count:]
-            #
-            # Вместо этого берём новые элементы
-            # с начала списка.
-            # ==================================
-
+            old_count = int(auction.get("last_bids_count", 0))
+            # Commishes отдаёт ставки от новых к старым.
             if len(current_bids) > old_count:
-
-                new_bids_count = (
-                    len(current_bids) - old_count
-                )
-
-                new_bids = current_bids[
-                    :new_bids_count
-                ]
-
-                # Отправляем новые ставки
-                # от старой к самой новой
-                new_bids.reverse()
-
-                for bid in new_bids:
-
-                    username = bid.get(
-                        "name",
-                        "Unknown"
-                    )
-
-                    amount = bid.get(
-                        "bid",
-                        "?"
-                    )
-
-                    send_telegram(
+                added_count = len(current_bids) - old_count
+                for bid in reversed(current_bids[:added_count]):
+                    username = bid.get("name", "Unknown")
+                    amount = bid.get("bid", "?")
+                    send_message(
                         "🔔 НОВАЯ СТАВКА!\n\n"
                         f"🌸 {info['title']}\n"
-                        f"💰 ${amount}\n"
-                        f"👤 {username}\n\n"
-                        f"{auction['url']}"
+                        f"💰 \${amount}\n"
+                        f"👤 {username}\n\n{auction['url']}"
                     )
-
-                    print(
-                        f"🔔 {username}: ${amount}"
-                    )
-
-
-            # ==================================
-            # СОХРАНЯЕМ
-            # ==================================
-
-            auction["last_bid"] = (
-                info["bid"]
-            )
-
-            auction["last_bids_count"] = (
-                len(current_bids)
-            )
-
-            auction["title"] = (
-                info["title"]
-            )
-
-            auction["endsunix"] = (
-                info["endsunix"]
-            )
-
-            save_auctions()
-
-            print(
-                f"✓ {info['title']} — "
-                f"${info['bid']} — "
-                f"{len(current_bids)} ставок"
-            )
-
-
+            auction["last_bid"] = info["bid"]
+            auction["last_bids_count"] = len(current_bids)
+            auction["title"] = info["title"]
+            auction["endsunix"] = info["endsunix"]
+            end_time = info.get("endsunix")
+            if end_time and time.time() >= float(end_time):
+                send_message(
+                    "🏁 Аукцион завершён!\n\n"
+                    f"🌸 {info['title']}\n"
+                    f"🆔 {auction_id}\n\nЯ больше не слежу за ним."
+                )
+                del state["auctions"][auction_id]
+                print(f"Removed ended auction {auction_id}")
+            else:
+                print(f"Checked {auction_id}: {info['title']} — {info['bid']} — {len(current_bids)} bids")
+            save_state()
         except Exception as error:
-
-            print(
-                f"⚠️ Ошибка {auction_id}: "
-                f"{error}"
-            )
+            print(f"⚠️ Ошибка аукциона {auction_id}: {error}")
 
 
-# ==========================================
-# ЗАПУСК
-# ==========================================
-
-auctions = load_auctions()
-
-print()
-print("🌸 Commishes Bid Watcher")
-print("========================")
-print(
-    f"Аукционов загружено: {len(auctions)}"
-)
-print()
-
-
-# ==========================================
-# TELEGRAM
-# ==========================================
-
-telegram_thread = threading.Thread(
-    target=telegram_listener,
-    daemon=True
-)
-
-telegram_thread.start()
-
-
-send_telegram(
-    "🌸 Commishes Bid Watcher запущен!\n\n"
-    f"Аукционов загружено: {len(auctions)}"
-)
-
-
-# ==========================================
-# ГЛАВНЫЙ ЦИКЛ
-# ==========================================
-
-while True:
-
-    try:
-
+def handle_message(message):
+    if str(message.get("chat", {}).get("id")) != CHAT_ID:
+        return
+    command = (message.get("text") or "").strip()
+    if command == "/start":
+        send_message("🌸 Commishes Bid Watcher\n\nКоманды:\n/add <ссылка> — добавить аукцион\n/remove <ID> — удалить\n/list — список аукционов\n/check — проверить сейчас")
+    elif command == "/list":
+        if not state["auctions"]:
+            send_message("📭 Сейчас я ни за одним аукционом не слежу.")
+        else:
+            lines = ["🌸 Отслеживаемые аукционы:\n"]
+            for auction_id, auction in state["auctions"].items():
+                lines.append(f"🌸 {auction['title']}\n💰 \${auction.get('last_bid')}\n🆔 {auction_id}\n🔗 {auction['url']}\n")
+            send_message("\n".join(lines))
+    elif command.startswith("/add"):
+        parts = command.split(maxsplit=1)
+        if len(parts) != 2:
+            send_message("Использование:\n/add ссылка-на-аукцион")
+            return
+        try:
+            added, auction_id, info = add_auction(parts[1].strip())
+            if added:
+                send_message(
+                    "✅ Начал следить!\n\n"
+                    f"🌸 {info['title']}\n"
+                    f"💰 Текущая ставка: \${info['bid']}\n"
+                    f"👥 Ставок: {len(info['bids'])}\n🆔 {auction_id}"
+                )
+            else:
+                send_message(f"ℹ️ Я уже слежу за этим аукционом.\n🆔 {auction_id}")
+        except Exception as error:
+            send_message(f"❌ Не удалось добавить аукцион.\n\nОшибка: {error}")
+    elif command.startswith("/remove"):
+        parts = command.split(maxsplit=1)
+        if len(parts) != 2:
+            send_message("Использование: /remove 65LBI")
+            return
+        auction_id = parts[1].strip()
+        if auction_id in state["auctions"]:
+            del state["auctions"][auction_id]
+            save_state()
+            send_message("🗑 Аукцион удалён из отслеживания.")
+        else:
+            send_message(f"❌ Аукцион {auction_id} не найден.")
+    elif command == "/check":
+        send_message("🔎 Проверяю аукционы...")
         check_auctions()
+        send_message("✅ Проверка завершена.")
 
-    except Exception as error:
 
-        print(
-            f"⚠️ Ошибка проверки: {error}"
-        )
+def process_telegram_updates():
+    offset = state.get("telegram_offset")
+    # Первый запуск: пропускаем старые накопившиеся сообщения.
+    if offset is None:
+        updates = telegram("getUpdates", {"timeout": 0, "limit": 100})
+        if updates:
+            state["telegram_offset"] = updates[-1]["update_id"] + 1
+            save_state()
+        return
+    updates = telegram("getUpdates", {"timeout": 0, "offset": offset, "limit": 100})
+    for update in updates:
+        state["telegram_offset"] = update["update_id"] + 1
+        message = update.get("message")
+        if message:
+            handle_message(message)
+    if updates:
+        save_state()
 
-    time.sleep(
-        CHECK_INTERVAL
-    )
+
+state = load_state()
+
+if __name__ == "__main__":
+    print(f"🌸 Commishes Bid Watcher — {len(state['auctions'])} auctions")
+    process_telegram_updates()
+    check_auctions()
+    save_state()
