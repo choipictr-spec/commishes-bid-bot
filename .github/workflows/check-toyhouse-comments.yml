@@ -29,6 +29,7 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
+          TOYHOUSE_COOKIE: ${{ secrets.TOYHOUSE_COOKIE }}
         run: python toyhouse_watcher.py
 
       - name: Save watcher state
