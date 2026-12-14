@@ -1,12 +1,4 @@
 {
-  "auctions": {
-    "65LBI": {
-      "url": "https://ych.commishes.com/auction/show/65LBI/",
-      "title": "⊹ ࣪ ˖ 🌱 hand kiss YCH",
-      "last_bid": null,
-      "last_bids_count": 0,
-      "endsunix": 1797246769
-    }
-  },
+  "auctions": {},
   "telegram_offset": 702785349
 }
