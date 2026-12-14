@@ -1,4 +1,12 @@
 {
-  "auctions": {},
-  "telegram_offset": 702785349
+  "auctions": {
+    "66001": {
+      "url": "https://ych.commishes.com/auction/show/66001/",
+      "title": "⊹ ࣪ ˖ 🌱 hand kiss YCH",
+      "last_bid": null,
+      "last_bids_count": 0,
+      "endsunix": 1797508968
+    }
+  },
+  "telegram_offset": 702785350
 }
