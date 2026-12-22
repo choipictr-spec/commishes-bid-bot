@@ -1,12 +1,4 @@
 {
-  "auctions": {
-    "66R1P": {
-      "url": "https://ych.commishes.com/auction/show/66R1P/",
-      "title": "⊹ ࣪ ˖ 🌺 Field of Flowers",
-      "last_bid": 30,
-      "last_bids_count": 1,
-      "endsunix": 1798200277
-    }
-  },
+  "auctions": {},
   "telegram_offset": 702785352
 }
