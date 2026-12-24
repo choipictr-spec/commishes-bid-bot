@@ -1,4 +1,12 @@
 {
-  "auctions": {},
-  "telegram_offset": 702785352
+  "auctions": {
+    "671GS": {
+      "url": "https://ych.commishes.com/auction/show/671GS/",
+      "title": "⊹ ࣪ ˖ 🌌 aurora YCH",
+      "last_bid": null,
+      "last_bids_count": 0,
+      "endsunix": 1798384200
+    }
+  },
+  "telegram_offset": 702785353
 }
