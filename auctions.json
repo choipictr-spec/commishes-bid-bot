@@ -1,4 +1,12 @@
 {
-  "auctions": {},
-  "telegram_offset": 702785353
+  "auctions": {
+    "67FG0": {
+      "url": "https://ych.commishes.com/auction/show/67FG0/",
+      "title": "⊹ ࣪ ˖ ⭐ urban star adopt",
+      "last_bid": null,
+      "last_bids_count": 0,
+      "endsunix": 1798785964
+    }
+  },
+  "telegram_offset": 702785354
 }
